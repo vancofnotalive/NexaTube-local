@@ -1,7 +1,12 @@
+
+
+
 let internalTrace = {
   activePage: "HOME",
   homeFeedVideos: [],
-  shortPlaylist: []
+  shortPlaylist: [],
+  downloads: [],
+  knownContents: []
 }
 const _ImpNotificationMessageData = {
   "type": "IMP-MESSAGE",
@@ -37,6 +42,83 @@ const isApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window
  * @property {YoutubeVideo[]} videos  up to 5 videos (empty array on failure)
  * @property {string} [error]        only present when ok is false
  */
+
+const Preference = {
+  downloads: {
+    GetAll: () => {
+      let data = localStorage.getItem("setting-downloads");
+      if (data)
+        data = JSON.parse(data);
+      else 
+        data = [];
+
+      return data;
+    },
+    Set: (guid , title , location , status , url) => {
+     let data = localStorage.getItem("setting-downloads");
+      if (data)
+        data = JSON.parse(data);
+      else 
+        data = [];
+
+let existing = data.find(d => d.id == guid);
+if (existing) {
+  existing.title = title
+  existing.location = location
+  existing.status = status
+  existing.url = url
+  data = data.filter(d => d.id != existing.id);
+  data.push(existing);
+  localStorage.setItem("setting-downloads" , JSON.stringify(data))
+  return;
+}
+      data.push({
+        id: guid,
+        title: title,
+        location: location,
+        status: status,
+        url: url
+      })
+
+      localStorage.setItem("setting-downloads" , JSON.stringify(data))
+      return;
+    },
+    GetById: (id) => {
+     let data = localStorage.getItem("setting-downloads");
+      if (data)
+        data = JSON.parse(data);
+      else 
+        data = [];
+return data.find(d => d.id == id);
+    },
+    RemoveById: (id) => {
+ let data = localStorage.getItem("setting-downloads");
+      if (data) {
+
+        data = JSON.parse(data);
+        data = data.filter(d => d.id != id);
+      }
+      else 
+        data = [];
+
+      localStorage.setItem("setting-downloads" , JSON.stringify(data))
+
+    },
+    RemoveAllDownloads: () => {
+      localStorage.setItem("setting-downloads" , JSON.stringify([]))
+
+    },
+    preferedLocation: null,
+    _DownloadStaus: {
+      downloading: "DOWNLOADING",
+      critical: "CRITICAL",
+      complete: "COMPLETED",
+      fail: "FAILED"
+    }
+
+  }
+}
+
 
 // =====================================================================
 // PUBLIC API: this is the only thing the rest of your code needs
@@ -378,6 +460,7 @@ function getBarColor() {
   return null;
 }
 async function setBarColor(hex, darkIcons = false, options = {}) {
+  document.documentElement.style.setProperty("--navigation-bg" , hex)
   const plugin = getBarColor();
   if (!plugin) return;
   if (!window.Capacitor.isNativePlatform || !window.Capacitor.isNativePlatform()) return;
@@ -412,7 +495,11 @@ function isPhone() {
    
 }
 
+function SetSettingsPage() {
 
+  setPage("SETTINGS")
+ // do something specifc to each phone and desktop if needed to
+}
 document.addEventListener("click" , async (e) => {
   let target = e.target;
   
@@ -450,16 +537,41 @@ if (!button.classList.contains("_app-page-btn--active")) {
       btn.style.removeProperty("align-items");
     }
   })
+
+
+
+   if (pageName == "HOME") {
+    
+    setPage("HOME")
+  }
+   else  if (pageName == "SETTINGS")  {
+    UI_SetPhonePageBtnActive(false , false , true);
+    setPage("SETTINGS")
+    setTimeout(() => {
+
+    }, 1000)
+  }
+  else if (pageName == "MUSIC") {
+    
+    UI_SetPhonePageBtnActive(true , false , false);
+    setPage("MUSIC")
+  }
 }
 else {
+  // do something if a button already is opened
   if (pageName == "HOME") {
 
-    document.querySelectorAll("._phone-home-content-container")
-    .forEach(container => {
-      
-      container.scrollTop = 0;
-    })
-  } 
+    if (internalTrace.activePage == "HOME") {
+
+      document.querySelectorAll("._phone-home-content-container")
+      .forEach(container => {
+        
+        container.scrollTop = 0;
+      })
+    }
+    
+  }
+ 
 }
 
 }
@@ -477,7 +589,7 @@ let likes = video.querySelector("._likes-value").textContent;
 let views = video.querySelector("._views-value").textContent;
  Player.play(url , 0)
  loadDescription(url);
-setBarColor("#00040c")
+
    setVideoWatchPage(true , {
     url: url,
     title: videoTitle,
@@ -571,15 +683,22 @@ let btn = getElement("_search-result");
 let valueToSearchFor = btn.querySelector("._search-result-value").textContent;
 }
 else if (isElement("_short-page-more-details")) {
-let data = internalTrace.shortPlaylist.find(s => s.url == activeShortUrl);
-
 UI_PhoneShortMoreDetailMenu(true)
 }
-else if (isElement("_short-nexa-action-btn")) {
-  let btn = getElement("_short-nexa-action-btn");
+else if (isElement("_nexa-action-btn")) {
+  let btn = getElement("_nexa-action-btn");
   let task = btn.getAttribute("data-task");
-  if (task == "DOWNLOAD_SHORT") {
+  if (task == "DOWNLOAD_WATCH_VIDEO") {
+    let url = btn.closest("._page").getAttribute("data-content-url");
+if (!url) {
+  alert("Failed to identify video please close the app and reopen the video and then click download")
+}
+    requestDownload(url);
+
+  }
+  else if (task == "DOWNLOAD_SHORT") {
     let url = btn.closest("._page").querySelector("._short--visible").getAttribute("data-url");
+    alert(url)
     if (!url) {
 
       alert("Could not identfie the short to download")
@@ -587,13 +706,103 @@ else if (isElement("_short-nexa-action-btn")) {
     }
     requestDownload(url)
   }
+  else if (task == "SAVE_SHORT") {
+    alert("Feature is in progress")
+  }
+  else if (task == "EXCLUDE_SHORT_FROM_HISTORY") {
+    alert("Feature is in progress")
+
+  }
 }
 else if (target.classList.contains("_short-more-details-closer")) {
  UI_PhoneShortMoreDetailMenu(false)
 }
+else if (isElement("_sub-setting-page-close")) {
+  SetSettingSubPage(null , true);
+}
+else if (isElement("_sub-setting-page-link")) {
+  let btn = getElement("_sub-setting-page-link");
+  let pageName = btn.getAttribute("data-setting-page-name");
+  
+  SetSettingSubPage(pageName);
+}
+else if (isElement("_download-cancel")) {
+  let guid = target.closest("._download-content-file").getAttribute("data-guid");
+  let job = getJobByGuid(guid);
+  cancelDownload(job.id)
+
+}
+else if (isElement("_retry-download")) {
+let url = target.closest("._download-content-file").getAttribute("data-content-url");
+  requestDownload(url)
+}
+else if (isElement("_change-download-content-location")) {
+  let downloadPath = await chooseDownloadFolder();
+  if (downloadPath) {
+    UI_SetDownloadPath(downloadPath);
+  }
+}
+else if (isElement("_search-content-download-item")) {
+ let valueTosearch = getCurrentActiveDeviceElement().querySelector("._search-content-download-item-value").value.trim();
+ if (!valueTosearch) {
+
+   UI_SetDefaultDownloadPage()
+   return;
+  }
+ UI_SetDownloadItemSearching();
+let downloadHistory = Preference.downloads.GetAll();
+
+let matchedItems = downloadHistory.filter(d => (d.title.trim().replace(" " , "").toLowerCase()).includes(valueTosearch.toLowerCase()));
+
+if (matchedItems.length < 1 ||  downloadHistory.length < 1) {
+  
+  setTimeout(() => {
+    UI_SetDownloadNoItemsFound();
+  }, 1000);
+  return;
+}
+let elements = [];
+let isDesktop = false;
+matchedItems.forEach(d => {
+  let uiElement = null;
+   if (d.status == Preference.downloads._DownloadStaus.downloading) {
+
+uiElement = UI_DownloadProgress(isDesktop , true , false , false , false , null , d.title , d.id , d.url);
+elements.push(uiElement)
+}
+else if (d.status == Preference.downloads._DownloadStaus.critical)  {
+  
+  
+  uiElement = UI_DownloadProgress(isDesktop , false , true , false , false , null , d.title , d.id , d.url);
+  elements.push(uiElement)
+}
+else if (d.status == Preference.downloads._DownloadStaus.complete) {
+  
+  uiElement = UI_DownloadProgress(
+    isDesktop , false , false , true , false , d.location , d.title , d.id,
+  d.url);
+  
+        elements.push(uiElement)
+      }
+      else {
+        // failed
+        uiElement = UI_DownloadProgress(isDesktop , false , false , false , true , d.location , d.title , d.id , d.url);
+        elements.push(uiElement)
+      }
+})
+
+setTimeout(() => {
+  UI_SetDownloadItemSearchResult(elements)
+}, 1000);
+
+}
 
 // :click:
 })
+function UI_SetDownloadPath(path = Preference.downloads.preferedLocation) {
+  path = "/" + path;
+  document.querySelector("._download-location-preference").textContent = path;
+}
 function UI_PhoneShortMoreDetailMenu(state = false , data) {
   if (state) {
 
@@ -847,18 +1056,43 @@ function onChannelLoaded(channel, channelImage, url) {
 }
 function onDescriptionLoaded(description, url) {
   // description is plain text (may contain \n and may be ""), url is the video/short url you passed in
+  
   internalTrace.currentDescription = { url, description };
-
-  const selector = internalTrace.activePage === "WATCH_SHORT"
-    ? "._description"       // <- PLACEHOLDER: replace with your short description element
-    : "._watch-desc ._watch-content-text";      // <- PLACEHOLDER: replace with your video description element
-  document.querySelectorAll(`._page--active ${selector}`).forEach((el) => {
-    let isFromPhone = isFromLayout(layouts.phone , el);
-    if (isFromPhone)
-    el.setAttribute("data-value" , description)
-  else
-    el.textContent = description || "No description";
-  });
+  let videoPage = document.querySelectorAll(`._page--active[data-page="WATCH_VIDEO"][data-content-url="${CSS.escape(url)}"]`)  
+  if (videoPage.length == 0) {
+    
+    let shortPage = document.querySelectorAll(`._page--active[data-page="WATCH_SHORT"] ._short--visible[data-url="${CSS.escape(url)}"]`)
+    if (shortPage.length == 0) 
+      // Failed to find place to show description
+    return;
+    
+      shortPage.forEach(sPage => {
+        let isFromPhone = isFromLayout(layouts.phone , sPage);
+        if (isFromPhone) {
+          
+          sPage.closest("._page--active").querySelector("._description").setAttribute("data-value" , description)
+        }
+        else {
+          // get pc's short page description element and either set textcontent of it or 
+          // data-value 
+        }
+      })
+      return;
+  }
+  videoPage.forEach(vPage => {
+    let isFromPhone = isFromLayout(layouts.phone , vPage);
+        if (isFromPhone) {
+         vPage.querySelector("._watch-desc ._watch-content-text").textContent = description;
+        }
+        else {
+          // get pc's short page description element and either set textcontent of it or 
+          // data-value.
+          // assuming for now this is where element in pc will be present
+          vPage.querySelector("._watch-desc ._watch-content-text").textContent = description;
+        }
+  })
+  return
+  
 }
 // =====================================================================
 // LOCAL STORAGE: what the user watched in Nexatube + the cached home feed
@@ -1168,7 +1402,7 @@ function UI_GenerateShort(desktop = true , data = {}) {
 function isFromLayout(layoutName , element) {
   return element.closest(".___layout").getAttribute("data-layout") == layoutName
 }
-Nexatube_Store.ClearFeedCache();
+
 const likesPromises = new Map();
 
 function loadLikes(videoId) {
@@ -1581,24 +1815,74 @@ function createNexaPlayer(hostSelector) {
 // =====================================================================
 const Player = createNexaPlayer(".watch-video div");   // normal videos, unchanged
 const ShortPlayer = createShortPlayer();               // shorts only
+function UI_SetPhonePageBtnActive(music = false , home = true , settings = false) {
+  if (music)
+  document.querySelectorAll(".phone-layout ._app-page-btn")
+  .forEach(btn => {
+if (btn.getAttribute("data-page-name") == "MUSIC") {
+  btn.classList.add("_app-page-btn--active")
+}
+else {
+  btn.classList.remove("_app-page-btn--active")
 
+}
+  })
+  else if (home) {
+    document.querySelectorAll(".phone-layout ._app-page-btn")
+  .forEach(btn => {
+if (btn.getAttribute("data-page-name") == "HOME") {
+  btn.classList.add("_app-page-btn--active")
+}
+else {
+  btn.classList.remove("_app-page-btn--active")
+
+}
+  })
+  }
+  else if (settings) {
+    document.querySelectorAll(".phone-layout ._app-page-btn")
+  .forEach(btn => {
+if (btn.getAttribute("data-page-name") == "SETTINGS") {
+  btn.classList.add("_app-page-btn--active")
+}
+else {
+  btn.classList.remove("_app-page-btn--active")
+
+}
+  })
+  }
+  else {
+     document.querySelectorAll(".phone-layout ._app-page-btn")
+  .forEach(btn => {
+
+  btn.classList.remove("_app-page-btn--active")
+
+
+  })
+  }
+}
   function setPage(pageName) {
-    if (pageName == "HOME") {
-      setBarColor("#06132e")
-    }
-    else if (pageName == "WATCH_SHORT") {
-      setBarColor("#00040c")
-    }
+    
+
+let subPage = null;
     document.querySelectorAll("._page").forEach(page => {
       if (page.getAttribute("data-page") == pageName) {
-        page.classList.add("_page--active")
         
+        page.classList.add("_page--active")
+if (page.classList.contains("_sub-setting-is-page--active")) {
+ subPage = page.querySelector("._sub-setting-page--active").getAttribute("data-setting-page");
+}
       }
       else {
         page.classList.remove("_page--active")
         
       }
     })
+  
+    if (subPage) {
+      internalTrace.activePage = "SETTINGS>" + subPage
+      return;
+    }
     internalTrace.activePage = pageName;
   }
   function closePage(pageName) {
@@ -1607,7 +1891,9 @@ const ShortPlayer = createShortPlayer();               // shorts only
       if (page.getAttribute("data-page") == pageName) {
         
         page.classList.remove("_page--active")
-        
+        page.querySelectorAll("._watch-desc--open")
+        .forEach(ele => ele.classList.remove("_watch-desc--open"))
+       
       }
       
     })
@@ -1615,6 +1901,7 @@ const ShortPlayer = createShortPlayer();               // shorts only
     if (!activePage) {
 
       setPage("HOME")
+      UI_SetPhonePageBtnActive(false , true , false)
       internalTrace.activePage = "HOME";
       return;
       
@@ -1624,7 +1911,7 @@ const ShortPlayer = createShortPlayer();               // shorts only
   }
   function setVideoWatchPage(state , data = {}) {
     if (state) {
-      setBarColor("#00040c")
+      UI_SetPhonePageBtnActive(false , false , false)
 
 document.querySelectorAll(`._page[data-page="WATCH_VIDEO"]`)
 .forEach(page => {
@@ -1685,6 +1972,7 @@ async function checkSharedText() {
 
 // YOUR code goes in here: `url` is the first link found in the shared text (or null)
 async function onSharedText(rawText, url) {
+  
  await playVideoFromSearchBar(url)
  NexaSearchValueHistory.add(url , isYouTubeUrl(url))
 
@@ -1702,6 +1990,7 @@ window.addEventListener("load", async () => {
 if (internalTrace.activePage == "WATCH_VIDEO") {
 closePage("WATCH_VIDEO")
 Player.destroy()
+
 return;
 }
 else if (internalTrace.activePage == "WATCH_SHORT") {
@@ -1711,8 +2000,18 @@ internalTrace.shortPlaylist = [];
 activeShortUrl = null;
 return;
 }
-if (document.querySelector(".phone-layout").classList.contains("_phone-search--active")) {
+else if (document.querySelector(".phone-layout").classList.contains("_phone-search--active")) {
   phoneSearchUiTrigger(false)
+  return;
+}
+else if (internalTrace.activePage == "SETTINGS") {
+  
+closePage("SETTINGS");
+return;
+}
+else if (internalTrace.activePage.startsWith("SETTINGS>")) {
+  let settingPageName = internalTrace.activePage.split(">");
+  SetSettingSubPage(null , true)
   return;
 }
 
@@ -1790,6 +2089,7 @@ function stopShortPlayer() {
 let activeShortUrl = null;   // the short currently loaded in the player
 
 function playShortFeed() {
+  UI_SetPhonePageBtnActive(false , false , false)
   setPage("WATCH_SHORT");
   const shortFeed = internalTrace.shortPlaylist;
   if (!shortFeed.length) return;
@@ -1824,7 +2124,8 @@ function playShortFeed() {
     .querySelector(`._page[data-page="WATCH_SHORT"] ._short .short-player`);
   activeShortUrl = shortFeed[0].url;
   ShortPlayer.play(activeShortUrl, first, 0, { controls: true });
-  loadDescription(activeShortUrl);
+  
+  loadDescription(activeShortUrl , "SHORT");
   document.querySelectorAll(`._page[data-page="WATCH_SHORT"]`)
   .forEach(shortPage => {
     shortPage.querySelector("._title").textContent = shortFeed[0].title
@@ -1902,7 +2203,9 @@ if (currentShortIndex >= 0) {
 async function playVideoFromSearchBar(url) {
   let r = await getVideoData(url);
   if (r.ok) {
+    
 if (r.video.type == "VIDEO") {
+  
 Player.play(url);
 loadDescription(url);
   setVideoWatchPage(true , {
@@ -1915,10 +2218,28 @@ loadDescription(url);
     
     
   })
+internalTrace.knownContents.push({
+  url: url,
+  title: r.video.title,
+    views: r.video.views,
+    likes: r.video.likes,
+    channelImage: r.video.channelImage,
+    channelName: r.video.channel
+})
 }
 else if (r.video.type == "SHORT") {
+  
   internalTrace.shortPlaylist = [r.video]
+  
   playShortFeed()
+  internalTrace.knownContents.push({
+  url: url,
+  title: r.video.title,
+    views: r.video.views,
+    likes: r.video.likes,
+    channelImage: r.video.channelImage,
+    channelName: r.video.channel
+})
 }
 
 return true;
@@ -2194,11 +2515,47 @@ function isYouTubeUrl(value) {
   
   let activeDevice = getCurrentActiveDeviceElement();
 
-  setBarColor("#06132e")
-  setPage("HOME");
+  if (!Preference.downloads.preferedLocation) {
+    Preference.downloads.preferedLocation = await loadDownloadFolder();
+  }
+  UI_SetDownloadPath(Preference.downloads.preferedLocation)
+  
+  let downloads = Preference.downloads.GetAll();
+  let downloadContainers = document.querySelectorAll("._download-content-files-container");
+  downloads.forEach(d => {
+    
+    downloadContainers.forEach(container => {
+      let isDesktop = isFromLayout(layouts.desk , container);
+      let uiElement = null;
+      if (d.status == Preference.downloads._DownloadStaus.downloading) {
+
+uiElement = UI_DownloadProgress(isDesktop , true , false , false , false , null , d.title , d.id , d.url);
+container.appendChild(uiElement);
+}
+else if (d.status == Preference.downloads._DownloadStaus.critical)  {
+  
+  
+  uiElement = UI_DownloadProgress(isDesktop , false , true , false , false , null , d.title , d.id , d.url);
+  container.appendChild(uiElement);
+}
+else if (d.status == Preference.downloads._DownloadStaus.complete) {
+  
+  uiElement = UI_DownloadProgress(
+    isDesktop , false , false , true , false , d.location , d.title , d.id,
+  d.url);
+  
+        container.appendChild(uiElement);
+      }
+      else {
+        // failed
+        uiElement = UI_DownloadProgress(isDesktop , false , false , false , true , d.location , d.title , d.id , d.url);
+        container.appendChild(uiElement);
+      }
+    })
+  })
   if (activeDevice.getAttribute("data-layout") == "phone") {
     // phone is active
-    
+    document.querySelector(`._app-page-btn[data-page-name="HOME"]`).click();
 
      const feed = await getHomeFeed();
   if (feed.ok) {
@@ -2215,7 +2572,48 @@ function isYouTubeUrl(value) {
 })
 
 
+function findKnownTitle(videoId) {
+  if (!videoId) return '';
+  const known = [...internalTrace.homeFeedVideos, ...internalTrace.shortPlaylist].find(v => v.id === videoId);
+  if (known?.title) return known.title;
 
+  // videos opened from the search bar or a share, stored in knownContents
+  const opened = internalTrace.knownContents.find(c => extractVideoId(c.url) === videoId);
+  return opened?.title || '';
+}
+// Returns the display path the user chose, or null if cancelled / failed
+async function chooseDownloadFolder() {
+  if (!NexaDownloader) return null;
+  try {
+    const res = await NexaDownloader.pickDownloadFolder();
+    if (res.cancelled) return null;
+    Preference.downloads.preferedLocation = res.displayPath + "/";
+    return res.displayPath;            // e.g. "Movies/Nexa"
+  } catch (e) {
+    alert("Could not set folder: " + (e?.message || e));
+    return null;
+  }
+}
+
+// Returns the current folder (custom or the default), for showing at startup
+async function loadDownloadFolder() {
+  if (!NexaDownloader) return null;
+  try {
+    const res = await NexaDownloader.getDownloadFolder();
+    const path = res.displayPath || "Download/Nexatube";
+    Preference.downloads.preferedLocation = path + "/";
+    return path;
+  } catch (e) {
+    return null;
+  }
+}
+
+// one place that updates every preview element
+function showDownloadLocation(path) {
+  if (!path) return;
+  document.querySelectorAll("._download-location-preview")   // <- your preview element's class
+    .forEach(el => el.textContent = path);
+}
 // =====================================================================
 // DOWNLOADER, PART 1: YOUR UI HOOKS (edit only this part)
 // Each function below is called automatically at the right moment.
@@ -2235,6 +2633,20 @@ function isYouTubeUrl(value) {
 // =====================================================================
 
 // ---------- THE ENGINE (the part inside the phone app that does the downloading) ----------
+
+
+// Cancel was pressed during "Putting in phone": it can't be stopped, it finishes in a moment
+function onDownloadCancelRefused(job) {
+  // e.g. toast "Almost done, can't cancel now"
+}
+
+// Shown once after the first download if notifications or battery settings are not allowed
+function onBackgroundSetupNeeded(status) {
+  // status.notificationsEnabled / status.batteryOptimizationIgnored
+  // open your own dialog here. Its buttons can call:
+  //   askNotificationPermission(), askBatteryExemption(), openDownloadAppSettings()
+  
+}
 
 // Fires when the engine starts loading (app just opened, or a retry started).
 // It can take a few seconds: it unpacks files and updates yt-dlp.
@@ -2257,7 +2669,7 @@ function onDownloaderReady(info) {
 function onDownloaderFailed(error) {
   // PUT YOUR UI CODE HERE
   // e.g. show "Downloads unavailable" with a Retry button that calls retryDownloader()
-  alert("Failed to download" +  error)
+  
 }
 
 // ---------- ONE DOWNLOAD ----------
@@ -2267,15 +2679,47 @@ function onDownloaderFailed(error) {
 function onDownloadQueued(job) {
   // PUT YOUR UI CODE HERE
   // e.g. button text "Waiting for downloader...", show a Cancel option (cancelDownload(job.id))
-  alert("The downloader app is still downloading, the download this content will auttomatically start when download app finishes downloading")
+  let data = {..._ImpNotificationMessageData};
+  data.duration = 3000;
+  data.state = true;
+  data.messageText = "Download will auttomatically start in sometime"
+  data.success = true
+  UI_SetNotification(data);
+
 }
 
 // The download has actually begun (progress is 0 here).
 function onDownloadStarting(job) {
   // PUT YOUR UI CODE HERE
   // e.g. button text "Starting...", show the progress bar at 0%
-  alert("Download has started current at 0%" )
+  
+  if (job.restored !== true) {
+    
+    
+
+      let data = {..._ImpNotificationMessageData};
+      data.duration = 1500;
+      data.state = true;
+      data.messageText = "Downloading has started you can track progress in Settings > Downloads"
+      data.success = true
+      UI_SetNotification(data);
+    
+    
+  }
+  
+    document.querySelectorAll("._download-content-files-container")
+    .forEach(container => {
+      let isDesktop = isFromLayout(layouts.desk , container);
+      let uiElement = UI_DownloadProgress(isDesktop , true , false , false , false , null , job.title , job.guid , job.url);
+      
+      
+      container.appendChild(uiElement)
+    })
+  Preference.downloads.Set(guid , job.title , job.savedTo , 
+    Preference.downloads._DownloadStaus.downloading , job.url);
+  
 }
+
 
 // Fires every time the percent changes (not more often than that).
 function onDownloadProgress(job) {
@@ -2283,7 +2727,20 @@ function onDownloadProgress(job) {
   // e.g. progress bar width = job.progress + "%", text "Downloading " + job.progress + "%"
   // TIP: the user may have scrolled to another short. Only touch the button if
   //      job.videoId === extractVideoId(activeShortUrl)
-  alert("Downloaded " + job.progress + "%")
+ let guid = job.guid;
+ 
+
+  document.querySelectorAll(`._download-content-files-container *[data-guid="${CSS.escape(guid)}"]`)
+  .forEach(download => {
+    
+    if (!download.classList.contains("_download-downloading") && 
+    !download.classList.contains("_download-critical")) {
+download.classList.add("_download-downloading")
+download.classList.remove("_download-critical" , "_download-complete")
+    }
+    
+    download.style.setProperty("--percentage" , job.progress)
+  })
 }
 
 // Progress reached 100% but the file is still being merged and saved (a few seconds).
@@ -2291,14 +2748,44 @@ function onDownloadProgress(job) {
 function onDownloadFinishing(job) {
   // PUT YOUR UI CODE HERE
   // e.g. text "Finishing...", make the bar pulse
-  alert("Downloaded. Puting in phone")
+   let guid = job.guid;
+ 
+
+  document.querySelectorAll(`._download-content-files-container *[data-guid="${CSS.escape(guid)}"]`)
+  .forEach(download => {
+    if (!download.classList.contains("_download-critical")) {
+download.classList.add("_download-critical")
+    }
+    download.classList.remove("_download-downloading" , "_download-complete")
+    
+  })
+  Preference.downloads.Set(guid , job.title , job.savedTo , 
+    Preference.downloads._DownloadStaus.critical, job.url);
+  
 }
 
 // The file is saved in Downloads/Nexatube. job.fileName and job.savedTo are filled.
 function onDownloadCompleted(job) {
+  
   // PUT YOUR UI CODE HERE
   // e.g. text "Saved", green check icon, a toast "Saved to Downloads"
-  alert("Downloaded content you can view in downloads/nexatube")
+   let guid = job.guid;
+ 
+
+  let savedLocation = job.savedTo;
+  document.querySelectorAll(`._download-content-files-container *[data-guid="${CSS.escape(guid)}"]`)
+  .forEach(download => {
+    if (!download.classList.contains("_download-complete")) {
+download.classList.add("_download-complete")
+download.querySelector("._state-text").textContent = savedLocation;
+
+    }
+    download.classList.remove("_download-downloading" , "_download-critical")
+  })
+  Preference.downloads.Set(guid , job.title , job.savedTo, 
+    Preference.downloads._DownloadStaus.complete, job.url);
+  
+  
 }
 
 // The download failed. job.error has the reason.
@@ -2306,43 +2793,73 @@ function onDownloadCompleted(job) {
 function onDownloadFailed(job) {
   // PUT YOUR UI CODE HERE
   // e.g. red state, text "Failed. Tap to retry", toast with job.error
-  alert("Failed to download " + job.error)
+     let guid = job.guid;
+ 
+
+  Preference.downloads.Set(guid , job.title , job.savedTo , 
+    Preference.downloads._DownloadStaus.fail, job.url);
+  
+  const err = String(job.error || "").toLowerCase();
+
+  const isRateLimited =
+    err.includes("429") ||
+    err.includes("too many requests");
+
+  const isBotCheck =
+    err.includes("confirm you") ||
+    err.includes("not a bot");
+
+  if (isRateLimited || isBotCheck) {
+    alert("Failed to download video or short please try again in 30 minutes")
+  }
 }
 
 // The user cancelled it (by calling cancelDownload(job.id)).
 function onDownloadCancelled(job) {
   // PUT YOUR UI CODE HERE
   // e.g. reset the button back to "Download", hide the progress bar
-  alert("Canceled download")
+  Preference.downloads.RemoveById(job.guid)
+  document.querySelectorAll(`._download-content-files-container *[data-guid="${CSS.escape(job.guid)}"]`)
+  .forEach(download => download.remove());
+  
+  
 }
+
+// =====================================================================
 
 // =====================================================================
 // DOWNLOADER, PART 2: ENGINE (you shouldn't need to edit below this line)
 // =====================================================================
 // Functions you can CALL from your UI:
-//   requestDownload(url, {type:'video'|'audio', height:720})  -> returns the job id
+//   requestDownload(url, {title, type:'video'|'audio', height:720})  -> returns the job id
 //   cancelDownload(jobId)
 //   retryDownloader()
-//   getJobForVideo(videoId) / getJobForUrl(url)   -> latest job or null (use it to restore a button's state)
-//   isDownloaderReady()                           -> true/false
-//   removeDownload(jobId)                         -> forget a finished/failed job
+//   getJobForVideo(videoId) / getJobForUrl(url)   -> latest job or null
+//   isDownloaderReady()
+//   removeDownload(jobId)
+//   getDownloadBackgroundStatus() -> { sdk, notificationsEnabled, batteryOptimizationIgnored }
+//   askNotificationPermission() / askBatteryExemption() / openDownloadAppSettings()
+//
+// Downloads now run inside an Android service, so they keep going when the app is
+// minimized or closed with the back button. When the app comes back, it asks the phone
+// what happened and calls your hooks for anything it missed (job.restored === true).
 
 const NexaDownloader =
   window.Capacitor?.Plugins?.NexaDownloader ||
   window.Capacitor?.registerPlugin?.('NexaDownloader');
 
 const DL = {
-  state: 'loading',   // 'loading' | 'ready' | 'failed'
+  state: 'loading',   // yt-dlp engine: 'loading' | 'ready' | 'failed'
   info: '',
   error: '',
-  jobs: new Map(),
+  jobs: new Map(),    // job.id -> job
   counter: 0,
   retried: false
 };
 
 // calls your hook, and never lets a UI bug break the downloader
 function callHook(fn, ...args) {
-  try { fn(...args); } catch (e) { console.warn('UI hook error in ' + fn.name + ':', e); }
+  try { fn(...args); } catch (e) { console.warn('UI hook error in ' + (fn && fn.name) + ':', e); }
 }
 
 function isDownloaderReady() { return DL.state === 'ready'; }
@@ -2352,7 +2869,9 @@ function getJobForVideo(videoId) {
   return all.length ? { ...all[all.length - 1] } : null;
 }
 function getJobForUrl(url) { return getJobForVideo(extractVideoId(url)); }
+function removeDownload(id) { DL.jobs.delete(id); }
 
+// ---------------------------------------------------------------- engine state
 function setDownloaderState(state, info, error) {
   const changed = DL.state !== state;
   DL.state = state;
@@ -2361,7 +2880,6 @@ function setDownloaderState(state, info, error) {
 
   if (state === 'ready') {
     if (changed) callHook(onDownloaderReady, DL.info);
-    DL.jobs.forEach((job) => { if (job.status === 'waiting') runJob(job); });   // start what was waiting
   } else if (state === 'failed') {
     if (!DL.retried && NexaDownloader) {      // first failure: retry quietly, the UI stays on "loading"
       DL.retried = true;
@@ -2370,38 +2888,8 @@ function setDownloaderState(state, info, error) {
       return;
     }
     if (changed) callHook(onDownloaderFailed, DL.error);
-    DL.jobs.forEach((job) => { if (job.status === 'waiting') failJob(job, DL.error || 'Downloader failed to start'); });
   } else if (state === 'loading') {
     if (changed) callHook(onDownloaderLoading);
-  }
-}
-
-async function initDownloader() {
-  callHook(onDownloaderLoading);
-  if (!NexaDownloader) { DL.retried = true; setDownloaderState('failed', '', 'Downloads only work inside the phone app'); return; }
-  try {
-    await NexaDownloader.addListener('downloaderState', (e) => setDownloaderState(e.state, e.info, e.error));
-
-    await NexaDownloader.addListener('downloadProgress', (p) => {
-      const job = DL.jobs.get(p.id);
-      if (!job || job.status !== 'downloading') return;
-      const pct = Math.floor(Math.max(job.progress, p.progress || 0));   // never goes backwards
-      job.eta = p.eta;
-      if (pct !== job.progress) {
-        job.progress = pct;
-        callHook(onDownloadProgress, { ...job });
-        if (pct >= 100 && !job.finishing) {
-          job.finishing = true;
-          callHook(onDownloadFinishing, { ...job });
-        }
-      }
-    });
-
-    const { state, info, error } = await NexaDownloader.getState();   // covers "finished before JS was listening"
-    setDownloaderState(state, info, error);
-  } catch (err) {
-    DL.retried = true;
-    setDownloaderState('failed', '', err?.message || JSON.stringify(err));
   }
 }
 
@@ -2413,77 +2901,238 @@ function retryDownloader() {
   NexaDownloader.retryInit();
 }
 
-function failJob(job, message) {
-  job.status = 'failed';
-  job.error = message;
-  callHook(onDownloadFailed, { ...job });
+// ------------------------------------------------------- phone -> JS (state sync)
+function ackNative(id) {
+  if (NexaDownloader) NexaDownloader.ackJobs({ ids: [id] }).catch(function () {});
 }
 
-async function runJob(job) {
-  job.status = 'downloading';
-  job.progress = 0;
-  callHook(onDownloadStarting, { ...job });
-  try {
-    const res = await NexaDownloader.download({ url: job.url, type: job.type, height: job.height, id: job.id });
-    if (job.status === 'cancelled') return;
-    job.status = 'done';
-    job.progress = 100;
-    job.fileName = res.fileName;
-    job.savedTo = res.savedTo;
-    callHook(onDownloadCompleted, { ...job });
-  } catch (err) {
-    if (job.status === 'cancelled') return;
-    failJob(job, err?.message || JSON.stringify(err));
+function newJobFromNative(nj) {
+  return {
+    id: nj.id,
+    videoId: extractVideoId(nj.url),
+    url: nj.url,
+    type: nj.type || 'video',
+    height: nj.height || 720,
+    status: 'waiting',
+    progress: 0,
+    eta: null,
+    finishing: false,
+    fileName: '',
+    savedTo: '',
+    error: '',
+    title: nj.title || '',
+    guid: nj.guid || generateGuid(),
+    restored: true
+  };
+}
+
+// nj = a download record from the phone. restored = true when found after the app was away.
+function applyNativeJob(nj, restored) {
+  if (!nj || !nj.id) return;
+  let job = DL.jobs.get(nj.id);
+  if (!job) {
+    job = newJobFromNative(nj);
+    DL.jobs.set(job.id, job);
+  }
+  if (job.status === 'cancelled') { ackNative(job.id); return; }   // we already handled it
+
+  job.restored = !!restored;
+  const s = nj.status;
+  if (s === 'queued') return;
+
+  // make sure your UI saw "starting" before anything later (creates the card)
+  if ((s === 'downloading' || s === 'critical' || s === 'completed') && job.status === 'waiting') {
+    job.status = 'downloading';
+    job.progress = 0;
+    callHook(onDownloadStarting, { ...job });
+  }
+
+  if (s === 'critical') {
+    if (!job.finishing) { job.finishing = true; callHook(onDownloadFinishing, { ...job }); }
+    return;
+  }
+  if (s === 'completed') {
+    if (job.status !== 'done') {
+      job.status = 'done';
+      job.progress = 100;
+      job.fileName = nj.fileName || '';
+      job.savedTo = nj.savedTo || '';
+      callHook(onDownloadCompleted, { ...job });
+    }
+    ackNative(job.id);
+    return;
+  }
+  if (s === 'failed' || s === 'interrupted') {
+    if (job.status !== 'failed') {
+      job.status = 'failed';
+      job.error = nj.error || (s === 'interrupted'
+        ? 'The download was interrupted because the app was closed' : 'Download failed');
+      callHook(onDownloadFailed, { ...job });
+    }
+    ackNative(job.id);
+    return;
+  }
+  if (s === 'cancelled') {
+    job.status = 'cancelled';
+    callHook(onDownloadCancelled, { ...job });
+    ackNative(job.id);
   }
 }
 
+let dlSyncing = false;
+async function syncDownloadsFromNative() {
+  if (!NexaDownloader || dlSyncing) return;
+  dlSyncing = true;
+  try {
+    const res = await NexaDownloader.getJobs();
+    (res.jobs || []).forEach((nj) => applyNativeJob(nj, true));
+  } catch (e) {
+    console.warn('Download sync failed:', e);
+  }
+  dlSyncing = false;
+}
+
+async function initDownloader() {
+  callHook(onDownloaderLoading);
+  if (!NexaDownloader) {
+    DL.retried = true;
+    setDownloaderState('failed', '', 'Downloads only work inside the phone app');
+    return;
+  }
+  try {
+    await NexaDownloader.addListener('downloaderState', (e) => setDownloaderState(e.state, e.info, e.error));
+
+    await NexaDownloader.addListener('downloadProgress', (p) => {
+      const job = DL.jobs.get(p.id);
+      if (!job || job.status !== 'downloading') return;
+      const pct = Math.floor(Math.max(job.progress, p.progress || 0));   // never goes backwards
+      job.eta = p.eta;
+      if (pct !== job.progress) {
+        job.progress = pct;
+        job.restored = false;
+        callHook(onDownloadProgress, { ...job });
+      }
+    });
+
+    await NexaDownloader.addListener('downloadJob', (nj) => applyNativeJob(nj, false));
+
+    const { state, info, error } = await NexaDownloader.getState();
+    setDownloaderState(state, info, error);
+    await syncDownloadsFromNative();     // catch up with whatever happened while the app was away
+
+    // every time the app comes back to the screen, catch up again
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') syncDownloadsFromNative();
+    });
+    const AppPlugin = window.Capacitor?.Plugins?.App;
+    if (AppPlugin) {
+      AppPlugin.addListener('appStateChange', (st) => { if (st && st.isActive) syncDownloadsFromNative(); });
+    }
+  } catch (err) {
+    DL.retried = true;
+    setDownloaderState('failed', '', err?.message || JSON.stringify(err));
+  }
+}
+
+// ------------------------------------------------------------- JS -> phone
+function failJob(job, message) {
+  job.status = 'failed';
+  job.error = message;
+  job.restored = false;
+  callHook(onDownloadFailed, { ...job });
+}
+
 function requestDownload(url, opts = {}) {
+  const videoId = extractVideoId(url);
+  
   const job = {
     id: 'dl' + Date.now() + (DL.counter++),
-    videoId: extractVideoId(url),
+    videoId,
     url,
     type: opts.type || 'video',
     height: opts.height || 720,
     status: 'waiting',     // waiting | downloading | done | failed | cancelled
     progress: 0,
     eta: null,
-    finishing: false,
+    finishing: false,      // true during "Putting in phone"
     fileName: '',
     savedTo: '',
-    error: ''
+    error: '',
+    title: opts.title || findKnownTitle(videoId) || '',
+    guid: generateGuid(),
+    restored: false
   };
   DL.jobs.set(job.id, job);
 
-  if (!NexaDownloader) failJob(job, 'Downloads only work inside the phone app');
-  else if (DL.state === 'ready') runJob(job);
-  else if (DL.state === 'failed') { failJob(job, DL.error || 'Downloader unavailable'); retryDownloader(); }
-  else callHook(onDownloadQueued, { ...job });     // engine still loading: it starts by itself later
-
+  if (!NexaDownloader) { failJob(job, 'Downloads only work inside the phone app'); return job.id; }
+  startNativeDownload(job);
   return job.id;
 }
 
-function cancelDownload(id) {
-  const job = DL.jobs.get(id);
-  if (!job) return;
-  const wasRunning = job.status === 'downloading';
-  if (job.status === 'waiting' || wasRunning) {
-    job.status = 'cancelled';
-    if (wasRunning) NexaDownloader?.cancel({ id });
-    callHook(onDownloadCancelled, { ...job });
+async function startNativeDownload(job) {
+  try {
+    await askSetupOnce();                       // only the very first download asks for permissions
+    if (job.status === 'cancelled') return;     // cancelled while the permission popup was open
+    const res = await NexaDownloader.download({
+      id: job.id, guid: job.guid, url: job.url, title: job.title, type: job.type, height: job.height
+    });
+    if (job.status === 'cancelled') return;
+    if (res.waiting) callHook(onDownloadQueued, { ...job });   // engine still loading or another download running
+  } catch (err) {
+    failJob(job, err?.message || JSON.stringify(err));
   }
 }
+function getJobByGuid(guid) {
+  return [...DL.jobs.values()].find(j => j.guid === guid) || null;
+}
+async function cancelDownload(id) {
+  const job = DL.jobs.get(id);
+  if (!job) return;
+  if (job.status !== 'waiting' && job.status !== 'downloading') return;
 
-function removeDownload(id) { DL.jobs.delete(id); }
+  let result = 'none';
+  try { result = (await NexaDownloader.cancel({ id })).result; } catch (e) {}
+
+  if (result === 'too_late') {             // it is "Putting in phone": let it finish
+    if (typeof onDownloadCancelRefused === 'function') callHook(onDownloadCancelRefused, { ...job });
+    return;
+  }
+  if (result === 'finished') return;       // it just finished; the normal update is on its way
+  job.status = 'cancelled';
+  job.restored = false;
+  callHook(onDownloadCancelled, { ...job });
+}
+
+// ------------------------------------------------ one-time permission setup
+async function askSetupOnce() {
+  if (!NexaDownloader) return;
+  if (localStorage.getItem('nexa:setup-asked') === '1') return;
+  localStorage.setItem('nexa:setup-asked', '1');
+  try {
+    let status = await NexaDownloader.getBackgroundStatus();
+    if (!status.notificationsEnabled) await NexaDownloader.requestNotificationPermission();
+    status = await NexaDownloader.getBackgroundStatus();
+    if ((!status.notificationsEnabled || !status.batteryOptimizationIgnored)
+        && typeof onBackgroundSetupNeeded === 'function') {
+      callHook(onBackgroundSetupNeeded, status);   // optional hook: show your own guidance screen
+    }
+  } catch (e) { console.warn('Setup check failed:', e); }
+}
+
+async function getDownloadBackgroundStatus() { return NexaDownloader ? NexaDownloader.getBackgroundStatus() : null; }
+function askNotificationPermission() { return NexaDownloader ? NexaDownloader.requestNotificationPermission() : null; }
+function askBatteryExemption() { return NexaDownloader ? NexaDownloader.requestIgnoreBatteryOptimizations() : null; }
+function openDownloadAppSettings() { return NexaDownloader ? NexaDownloader.openAppSettings() : null; }
 
 if (isApp) initDownloader();
 
-
+//-------------------------------------------
 
 function UI_SetNotification(data) {
   if (data.type == "IMP-MESSAGE")  {
     if (data.state) {
 
-      document.body.className = "_imp-message-notification--active"
+      document.body.classList.add("_imp-message-notification--active");
       
       document.querySelectorAll("._imp-message-notification")
       .forEach(noti => {
@@ -2494,7 +3143,11 @@ function UI_SetNotification(data) {
       setTimeout(() => {
         
         
-        document.body.className = ""
+        document.body.classList.add("_imp-message-notification--fading");
+        setTimeout(() => {
+          
+          document.body.classList.remove("_imp-message-notification--active" , "_imp-message-notification--fading")
+        }, 400)
       }, data.duration + 400) 
       return;
     }
@@ -2505,8 +3158,214 @@ function UI_SetNotification(data) {
   
 }
 
-// let data = {..._ImpNotificationMessageData}
-// data.duration = 10000;
-// data.messageText = "Download has started"
-// data.state = false;
-// UI_SetNotification(data)
+
+
+if (isApp)
+  setBarColor("#06132e")
+
+
+function SetSettingSubPage(pageName , none = false) {
+  if (none) {
+document.querySelectorAll(`._page[data-page="SETTINGS"] ._sub-setting-page`)
+.forEach(page => {
+    let parent = page.closest("._page");
+    parent.classList.remove("_sub-setting-is-page--active")
+    page.classList.remove("_sub-setting-page--active")
+  
+})    
+if (internalTrace.activePage.startsWith("SETTINGS>")) {
+  internalTrace.activePage = "SETTINGS";
+}
+return;
+  }
+  let foundAny = false;
+document.querySelectorAll(`._page[data-page="SETTINGS"] ._sub-setting-page`)
+.forEach(page => {
+  
+  if (page.getAttribute("data-setting-page") == pageName) {
+    
+    let parent = page.closest("._page");
+    if (!parent.classList.contains("_sub-setting-is-page--active")) {
+
+      parent.classList.add("_sub-setting-is-page--active")
+      
+    }
+    if (!page.classList.contains("_sub-setting-page--active")) {
+
+      page.classList.add("_sub-setting-page--active")
+      
+    }
+    foundAny = true;
+  }
+  else {
+    page.classList.remove("_sub-setting-page--active")
+  }
+})
+
+if (!foundAny) {
+
+  document.querySelectorAll(`._page[data-page="SETTINGS"]`)
+.forEach(ele => {
+  ele.classList.remove("_sub-setting-is-page--active")
+})
+}
+else {
+  if (internalTrace.activePage == "SETTINGS") {
+    internalTrace.activePage = "SETTINGS>" + pageName;
+  }
+}
+}
+
+
+ 
+ 
+ function UI_DownloadProgress(isDesktop = true , 
+  downloading = true ,
+   critical = false ,
+    complete = false ,
+    fail = false , completeLocation = null , title = "" , guid , url = null)
+ {
+    
+    if (isDesktop) {
+
+      // return desktop to download element
+      return; 
+    }
+    let download = document.createElement("section");
+    download.className = "phone-download-showcase _download-content-file";
+    download.setAttribute("data-guid" , guid)
+    if (url)
+      download.setAttribute("data-content-url" , url)
+    
+    
+    if (downloading) {
+      
+      download.classList.add("_download-downloading"); 
+      download.style.setProperty("--percentage" , 0);
+    }
+    else if (critical) {
+      download.classList.add("_download-critical"); 
+      download.style.setProperty("--percentage" , 0);
+
+    }
+    else if (complete && completeLocation) {
+      
+      download.classList.add("_download-complete"); 
+      
+      
+    }
+    else if (fail) {
+      download.classList.add("_download-fail"); 
+      
+    }
+
+    download.innerHTML = `
+    <section class="pds-head">
+<section class="percentage-circle">
+  <span class="label"></span>
+  <section class="complete-icon">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--!Font Awesome Free v7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free Copyright 2026 Fonticons, Inc.--><path d="M434.8 70.1c14.3 10.4 17.5 30.4 7.1 44.7l-256 352c-5.5 7.6-14 12.3-23.4 13.1s-18.5-2.7-25.1-9.3l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l101.5 101.5 234-321.7c10.4-14.3 30.4-17.5 44.7-7.1z"/></svg>
+  </section>
+</section>
+<h1 class="_string-viewer" data-title="Downloading content title" data-value="${title}">
+  ${title}
+</h1>
+  </section>
+  <section class="body">
+    <section class="status">
+      <h1 class="_state-text">${complete ? completeLocation : ""}</h1>
+    </section>
+    <main>
+      <button class="_stop _download-cancel">Cancel</button>
+      <button class="_retry-download">Retry</button>
+    </main>
+  </section>
+
+    `
+
+    return download;
+  }
+  function generateGuid() {
+  // Use the best random source available: crypto (modern), msCrypto (IE11), else Math.random
+  var cryptoObj = (typeof window !== "undefined") && (window.crypto || window.msCrypto);
+  var bytes = new Array(16);
+  var i;
+
+  if (cryptoObj && typeof cryptoObj.getRandomValues === "function" && typeof Uint8Array !== "undefined") {
+    var arr = new Uint8Array(16);
+    cryptoObj.getRandomValues(arr);
+    for (i = 0; i < 16; i++) bytes[i] = arr[i];
+  } else {
+    for (i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+
+  // Set the version (4) and variant bits so it is a valid v4 GUID
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+  var hex = [];
+  for (i = 0; i < 16; i++) {
+    hex.push((bytes[i] + 0x100).toString(16).substring(1));
+  }
+
+  return hex[0] + hex[1] + hex[2] + hex[3] + "-" +
+         hex[4] + hex[5] + "-" +
+         hex[6] + hex[7] + "-" +
+         hex[8] + hex[9] + "-" +
+         hex[10] + hex[11] + hex[12] + hex[13] + hex[14] + hex[15];
+}
+
+// Example: generateGuid() -> "3f2b8c1e-9a4d-4e7b-8c21-5d6f0a1b2c3d"
+
+
+
+
+
+function UI_SetDownloadItemSearching() {
+  document.querySelectorAll(`._sub-setting-page[data-setting-page="DOWNLOADS"]`)
+  .forEach(page => {
+    if (!page.classList.contains("_content-download-searching--active")) {
+      page.classList.add("_content-download-searching--active")
+    }
+    page.classList.remove("_content-download-result--active")
+    page.classList.remove("_content-download-no-content--active")
+  })
+}
+function UI_SetDownloadNoItemsFound() {
+  document.querySelectorAll(`._sub-setting-page[data-setting-page="DOWNLOADS"]`)
+  .forEach(page => {
+    if (!page.classList.contains("_content-download-no-content--active")) {
+      page.classList.add("_content-download-no-content--active")
+    }
+    page.classList.remove("_content-download-result--active")
+    page.classList.remove("_content-download-searching--active")
+  })
+}
+function UI_SetDownloadItemSearchResult(elements = []) {
+  if (elements.length < 1) {
+   UI_SetDownloadNoItemsFound(); 
+   return;
+  }
+    document.querySelectorAll(`._sub-setting-page[data-setting-page="DOWNLOADS"]`)
+    .forEach(page => {
+      page.classList.add("_content-download-result--active")
+      page.classList.remove("_content-download-searching--active")
+      page.classList.remove("_content-download-no-content--active")
+      let container = page.querySelector(".content-download-search-result");
+      container.innerHTML = ""
+      elements.forEach(ele => container.appendChild(ele));
+      
+    })
+}
+function UI_SetDefaultDownloadPage() {
+  
+    document.querySelectorAll(`._sub-setting-page[data-setting-page="DOWNLOADS"]`)
+    .forEach(page => {
+      page.classList.remove("_content-download-result--active")
+      page.classList.remove("_content-download-searching--active")
+      page.classList.remove("_content-download-no-content--active")
+      let container = page.querySelector(".content-download-search-result");
+      container.innerHTML = ""
+      
+    })
+}
