@@ -6,7 +6,8 @@ let internalTrace = {
   homeFeedVideos: [],
   shortPlaylist: [],
   downloads: [],
-  knownContents: []
+  knownContents: [],
+  
 }
 const _ImpNotificationMessageData = {
   "type": "IMP-MESSAGE",
@@ -569,6 +570,13 @@ else {
         container.scrollTop = 0;
       })
     }
+    else if (internalTrace.activePage == "HOME_SEARCH_RESULT") {
+      document.querySelectorAll("._phone-search-yt-feed")
+      .forEach(container => {
+        
+        container.scrollTop = 0;
+      })
+    }
     
   }
  
@@ -655,23 +663,82 @@ MODAL_UI__stringViewer(true , modalTitle , modalValue)
   }
 }
 else if (isElement("_home-search-input")) {
-  if (target.closest(".phone-layout")) {
+  if (target.closest(".phone-layout") && !target.closest("._yt-search-result--active")) {
+
     phoneSearchUiTrigger(true)
   }
 }
 else if (isElement("_home-search-input-search-btn")) {
-  let url = getCurrentActiveDeviceElement().querySelector("._home-search-input").value.trim();
-let isUrl = isYouTubeUrl(url)
-if (isUrl) {
+  let input = getCurrentActiveDeviceElement().querySelector("._home-search-input");
+ let searchType = input.getAttribute("data-search");
+ 
+ if (searchType == "URL") {
+   let url = input.value.trim();
+   setSearchStatusOfPhoneSearch(true)
+   
+   let isUrl = isYouTubeUrl(url)
+   if (isUrl) {
 
   let result = await playVideoFromSearchBar(url)
   if (!result) {
+    setSearchStatusOfPhoneSearch(false , false , true)
     alert("Failed to find the video or short")
     return;
   }
   NexaSearchValueHistory.add(url , true);
+  setSearchStatusOfPhoneSearch(false , false , true)
   return;
-}  
+}
+else {
+  
+  setSearchStatusOfPhoneSearch(false , false , false , false , true)
+  
+  
+}
+}
+else if (searchType == "VIDEOS")   {
+ let searchValue = input.value.trim(); 
+ // search by video
+ setSearchStatusOfPhoneSearch(true)
+   const r = await NexaSearch(searchValue, searchType);
+  if (!r.ok) { alert(r.error); return; }
+ await renderSearchResultFeed(r , "VIDEOS")
+ setTimeout(() => {
+   if (r.videos.length > 0) {
+     
+     setSearchStatusOfPhoneSearch(false , false , false , true)
+     NexaSearchValueHistory.add(searchValue , false);
+    }
+    else {
+      
+      setSearchStatusOfPhoneSearch(false , true , false , false)
+    }
+  }, 600);
+
+  
+}
+else if (searchType == "SHORTS") {
+  
+  let searchValue = input.value.trim(); 
+// search by shorts
+ setSearchStatusOfPhoneSearch(true)
+   const r = await NexaSearch(searchValue, searchType);
+  if (!r.ok) { alert(r.error); return; }
+ await renderSearchResultFeed(r , "SHORTS")
+ setTimeout(() => {
+  if (r.videos.length > 0) {
+
+    setSearchStatusOfPhoneSearch(false , false , false , true)
+    NexaSearchValueHistory.add(searchValue , false);
+  }
+  else {
+    
+    setSearchStatusOfPhoneSearch(false , true , false , false)
+  }
+ }, 600);
+
+ 
+}
 
 
 
@@ -681,6 +748,7 @@ if (isUrl) {
 else if (isElement("_search-result")) {
 let btn = getElement("_search-result");
 let valueToSearchFor = btn.querySelector("._search-result-value").textContent;
+
 }
 else if (isElement("_short-page-more-details")) {
 UI_PhoneShortMoreDetailMenu(true)
@@ -796,6 +864,33 @@ setTimeout(() => {
 }, 1000);
 
 }
+else if (isElement("_filter-btn")) {
+  let btn = getElement("_filter-btn");
+  if (btn.classList.contains("filter-btn--selected")) {
+  let input = btn.closest(".header").querySelector("._home-search-input");
+  input.setAttribute("data-search" , "URL");  
+  input.placeholder = "Paste a Url"
+  btn.classList.remove("filter-btn--selected")
+  input.focus();
+  return;
+}
+let filterBy = btn.getAttribute("data-filter-by");
+let input = btn.closest(".header").querySelector("._home-search-input");
+input.setAttribute("data-search" , filterBy);
+input.placeholder = "Search"
+  document.querySelectorAll("._filter-btn").forEach(fBtn => {
+    if (fBtn == btn) {
+      if (!fBtn.classList.contains("filter-btn--selected"))
+      fBtn.classList.add("filter-btn--selected")
+    
+    }
+    else {
+      
+      fBtn.classList.remove("filter-btn--selected")
+    }
+  })
+  input.focus();
+}
 
 // :click:
 })
@@ -860,6 +955,10 @@ const NexaSearchValueHistory = {
       return;
     }
     let historyArray = JSON.parse(history);
+    if (isUrl)
+    historyArray = historyArray.filter(h => h.video != value && h.isUrl)
+  else 
+    historyArray = historyArray.filter(h => h.video != value && !h.isUrl)
     historyArray.push({"value": value , type:  isUrl ? "URL" : "SUGGEST"});
     let settingString = JSON.stringify(historyArray);
     localStorage.setItem("search-value-history" , settingString)
@@ -1987,6 +2086,7 @@ window.addEventListener("load", async () => {
 
   function handleBackButton() {
   const AppPlugin = window.Capacitor?.Plugins?.App;
+  
 if (internalTrace.activePage == "WATCH_VIDEO") {
 closePage("WATCH_VIDEO")
 Player.destroy()
@@ -2000,7 +2100,10 @@ internalTrace.shortPlaylist = [];
 activeShortUrl = null;
 return;
 }
-else if (document.querySelector(".phone-layout").classList.contains("_phone-search--active")) {
+else if (document.querySelector(".phone-layout").classList.contains("_phone-search--active")
+&& !document.querySelector(".home-feed").classList.contains("_yt-searching")
+&& !document.querySelector(".home-feed").classList.contains("_yt-not-url")) {
+
   phoneSearchUiTrigger(false)
   return;
 }
@@ -2014,6 +2117,44 @@ else if (internalTrace.activePage.startsWith("SETTINGS>")) {
   SetSettingSubPage(null , true)
   return;
 }
+else if (internalTrace.activePage == "HOME_SEARCH_RESULT") {
+  
+  let page = document.querySelector(".home-feed")
+  page.classList.remove("_yt-search-result--active")
+  page.classList.remove("_yt-searching")
+  page.classList.remove("_yt-not-url")
+    page.classList.remove("_yt-no-result")
+    internalTrace.activePage = "HOME"
+    return;
+}
+else if (internalTrace.activePage == "HOME_SEARCHING") {
+  
+  let page = document.querySelector(".home-feed")
+  // say you cannot exit at this stage
+  
+  return;
+}
+else if (internalTrace.activePage == "HOME_NO_SEARCH_RESULT") {
+  
+  let page = document.querySelector(".home-feed")
+  page.classList.remove("_yt-search-result--active")
+  page.classList.remove("_yt-searching")
+    page.classList.remove("_yt-no-result")
+    page.classList.remove("_yt-not-url")
+    internalTrace.activePage = "HOME"
+    return;
+}
+else if (internalTrace.activePage == "HOME_INVALID_URL") {
+  
+  let page = document.querySelector(".home-feed")
+  page.classList.remove("_yt-search-result--active")
+  page.classList.remove("_yt-searching")
+    page.classList.remove("_yt-no-result")
+    page.classList.remove("_yt-not-url")
+    internalTrace.activePage = "HOME"
+    return;
+}
+
 
   // 4) already on home -> leave the app
   AppPlugin?.exitApp();
@@ -2077,6 +2218,76 @@ shorts = shorts.filter((s, i) => sOk[i]);
   });
 
     internalTrace.homeFeedVideos = [...videos, ...shorts];   // only what was actually shown
+}
+async function renderSearchResultFeed(feed, type = "VIDEOS") {
+  const SHORTS_PER_GALLERY = 2;   // shorts per row when showing shorts only
+  const isShorts = type === "SHORTS";
+
+  let videos = [];
+  let shorts = [];
+
+  if (isShorts) {
+  // old NexaSearch returns shorts inside feed.videos, the newer one in feed.shorts
+  shorts = (feed.shorts || feed.videos || []).filter(s =>
+    s.type === "SHORT" && s.title && s.title !== "(no title)" && s.thumbnail
+  );
+    const sOk = await Promise.all(shorts.map(s => isEmbeddable(s.url)));
+    shorts = shorts.filter((s, i) => sOk[i]);
+  } else {
+    videos = (feed.videos || []).filter(v => v.title && v.title !== "(no title)");
+    const vOk = await Promise.all(videos.map(v => isEmbeddable(v.url)));
+    videos = videos.filter((v, i) => vOk[i]);
+  }
+
+  
+  document.querySelectorAll("._phone-search-yt-feed").forEach(container => {
+    const isDesktop = isFromLayout(layouts.desk, container);
+container.innerHTML = ""
+    if (isShorts) {
+      // shorts only: rows of SHORTS_PER_GALLERY
+      for (let i = 0; i < shorts.length; i += SHORTS_PER_GALLERY) {
+        const chunk = shorts.slice(i, i + SHORTS_PER_GALLERY);
+        const gallery = UI_MakeShortInGallery(chunk, isDesktop);
+        if (gallery) container.appendChild(gallery);
+      }
+      return;
+    }
+
+    // videos only
+    videos.forEach(video => {
+      const el = UI_GenerateVideo(isDesktop, {
+        url: video.url,
+        thumbnail: video.thumbnail,
+        title: video.title,
+        channelImage: video.channelImage,
+        channel: video.channel,
+        duration: video.duration,
+        likes: video.likes,
+        views: video.views,
+        isLive: video.isLive
+      });
+      if (!el) return;             // desktop layout returns nothing for now
+
+      if (video.likes === "N/A") {
+        loadLikes(video.id).then(likes => {
+          const span = el.querySelector("._likes-value");
+          if (span) span.textContent = likes;
+        });
+      }
+      container.appendChild(el);
+    });
+  });
+
+  // keep click handlers working: they look items up in homeFeedVideos.
+  // Merge instead of replacing so the home feed's items still work afterwards.
+  const shown = [...videos, ...shorts];
+  const shownIds = new Set(shown.map(v => v.id));
+  internalTrace.homeFeedVideos = [
+    ...shown,
+    ...internalTrace.homeFeedVideos.filter(v => !shownIds.has(v.id))
+  ];
+
+  return shown.length;   // how many items were actually rendered
 }
 let timer;
 
@@ -3368,4 +3579,304 @@ function UI_SetDefaultDownloadPage() {
       container.innerHTML = ""
       
     })
+}
+
+/**
+ * Standalone YouTube search. Returns data only (no UI). Never throws.
+ * Does not use or modify Youtube_API / API_SearchVideoFromYoutube.
+ *
+ * @param {string} searchValue
+ * @param {"VIDEOS"|"SHORTS"} type
+ * @param {{count?: number}} [options]
+ * @returns {Promise<{ok: boolean, type: string, videos: Array, error?: string}>}
+ */
+async function NexaSearch(searchValue, type = "VIDEOS", options = {}) {
+  const COUNT = options.count || 20;
+  const IS_SHORTS = type === "SHORTS";
+
+  const FETCH_OPTIONS = {
+    credentials: "include",
+    headers: {
+      "Accept-Language": "en-US,en;q=0.9",
+      "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+      "Cookie": "SOCS=CAI; CONSENT=YES+cb"
+    }
+  };
+  const VIDEO_KEYS = ["videoRenderer", "compactVideoRenderer", "videoWithContextRenderer"];
+
+  // ---------- helpers ----------
+  const txt = (x) => !x ? "" : (x.simpleText || (x.runs ? x.runs.map((r) => r.text).join("") : ""));
+
+  function decodeEscapes(s) {
+    const map = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", "0": "\0" };
+    return s.replace(/\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|([\s\S]))/g, (m, x, u, c) => {
+      if (x) return String.fromCharCode(parseInt(x, 16));
+      if (u) return String.fromCharCode(parseInt(u, 16));
+      return c in map ? map[c] : c;
+    });
+  }
+
+  function extractInitialData(html) {
+    let idx = 0;
+    while ((idx = html.indexOf("ytInitialData", idx)) !== -1) {
+      idx += "ytInitialData".length;
+      const head = html.slice(idx, idx + 30);
+
+      const q = head.match(/^["'\]]*\s*=\s*(['"])/);
+      if (q) {
+        const quote = q[1];
+        const start = idx + q[0].length;
+        let p = start;
+        while (p < html.length && html[p] !== quote) {
+          if (html[p] === "\\") p++;
+          p++;
+        }
+        try { return JSON.parse(decodeEscapes(html.slice(start, p))); }
+        catch (e) { continue; }
+      }
+
+      const m = head.match(/^["'\]]*\s*=\s*\{/);
+      if (m) {
+        const start = idx + m[0].length - 1;
+        let depth = 0, inStr = false, esc = false;
+        for (let p = start; p < html.length; p++) {
+          const c = html[p];
+          if (inStr) {
+            if (esc) esc = false;
+            else if (c === "\\") esc = true;
+            else if (c === '"') inStr = false;
+          } else if (c === '"') inStr = true;
+          else if (c === "{") depth++;
+          else if (c === "}") {
+            depth--;
+            if (depth === 0) {
+              try { return JSON.parse(html.slice(start, p + 1)); }
+              catch (e) { break; }
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  function isShortRenderer(v) {
+    const url = v.navigationEndpoint?.commandMetadata?.webCommandMetadata?.url || "";
+    if (url.startsWith("/shorts/")) return true;
+    return (v.thumbnailOverlays || []).some((o) => o.thumbnailOverlayTimeStatusRenderer?.style === "SHORTS");
+  }
+
+  function isLiveVideo(v) {
+    const badges = v.badges || [];
+    if (badges.some((b) => b.metadataBadgeRenderer?.style === "BADGE_STYLE_TYPE_LIVE_NOW")) return true;
+    const overlays = v.thumbnailOverlays || [];
+    if (overlays.some((o) => o.thumbnailOverlayTimeStatusRenderer?.style === "LIVE")) return true;
+    return /BADGE_STYLE_TYPE_LIVE_NOW|"style":"LIVE"/.test(JSON.stringify(v));
+  }
+
+  function getShortId(s) {
+    if (s.videoId) return s.videoId;
+    const tap = s.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId;
+    if (tap) return tap;
+    const m = String(s.entityId || "").match(/shorts-shelf-item-([\w-]{11})/);
+    if (m) return m[1];
+    const any = JSON.stringify(s).match(/"videoId":"([\w-]{11})"/);
+    return any ? any[1] : null;
+  }
+
+  function getChannelImage(v) {
+    const sets = [
+      v.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail?.thumbnails,
+      v.channelThumbnail?.channelThumbnailWithLinkRenderer?.thumbnail?.thumbnails,
+      v.channelThumbnail?.thumbnails
+    ];
+    for (const list of sets) {
+      if (Array.isArray(list) && list.length > 0) {
+        let url = list[list.length - 1].url || "";
+        if (url.startsWith("//")) url = "https:" + url;
+        if (url) return url;
+      }
+    }
+    return "";
+  }
+
+  function collectContent(node, out) {
+    if (!node || typeof node !== "object") return;
+    for (const k of VIDEO_KEYS) {
+      const v = node[k];
+      if (v && v.videoId) out.push({ kind: isShortRenderer(v) ? "short" : "video", data: v });
+    }
+    if (node.reelItemRenderer && node.reelItemRenderer.videoId) out.push({ kind: "short", data: node.reelItemRenderer });
+    if (node.shortsLockupViewModel) out.push({ kind: "short", data: node.shortsLockupViewModel });
+    for (const key in node) collectContent(node[key], out);
+  }
+
+  function toContent(e) {
+    const s = e.data;
+    if (e.kind === "short") {
+      const thumbs = s.thumbnail?.thumbnails || s.thumbnail?.sources || [];
+      let thumb = thumbs.length ? thumbs[thumbs.length - 1].url : "";
+      if (thumb.startsWith("//")) thumb = "https:" + thumb;
+      return {
+        type: "SHORT",
+        id: e.id,
+        url: "https://www.youtube.com/shorts/" + e.id,
+        title: txt(s.headline) || txt(s.title) || s.overlayMetadata?.primaryText?.content || "(no title)",
+        channel: txt(s.ownerText) || txt(s.shortBylineText) || "",
+        channelImage: getChannelImage(s),
+        thumbnail: thumb || "https://i.ytimg.com/vi/" + e.id + "/hqdefault.jpg",
+        duration: "N/A",
+        isLive: false,
+        views: txt(s.viewCountText) || txt(s.shortViewCountText) || s.overlayMetadata?.secondaryText?.content || "N/A",
+        likes: "N/A"
+      };
+    }
+    const live = isLiveVideo(s);
+    return {
+      type: "VIDEO",
+      id: s.videoId,
+      url: "https://www.youtube.com/watch?v=" + s.videoId,
+      title: txt(s.title) || txt(s.headline) || "(no title)",
+      channel: txt(s.ownerText) || txt(s.shortBylineText) || "",
+      channelImage: getChannelImage(s),
+      thumbnail: "https://i.ytimg.com/vi/" + s.videoId + "/hqdefault.jpg",
+      duration: live ? "LIVE" : (txt(s.lengthText) || "N/A"),
+      isLive: live,
+      views: txt(s.viewCountText) || txt(s.shortViewCountText) || "N/A",
+      likes: "N/A"
+    };
+  }
+
+  // fetch one results page and return the wanted kind only
+  async function fetchPage(query) {
+    const res = await fetch(
+      "https://www.youtube.com/results?search_query=" + encodeURIComponent(query),
+      FETCH_OPTIONS
+    );
+    if (!res.ok) throw new Error("YouTube returned status " + res.status);
+    const html = await res.text();
+
+    const data = extractInitialData(html);
+    if (!data) throw new Error("No results data found in the page.");
+
+    const entries = [];
+    collectContent(data, entries);
+
+    const wantedKind = IS_SHORTS ? "short" : "video";
+    const out = [];
+    for (const e of entries) {
+      if (e.kind !== wantedKind) continue;
+      const id = e.kind === "short" ? getShortId(e.data) : e.data.videoId;
+      if (!id) continue;
+      e.id = id;
+      const item = toContent(e);
+      if (!item.title || item.title === "(no title)") continue;
+      if (IS_SHORTS && !item.thumbnail) continue;
+      out.push(item);
+    }
+    return out;
+  }
+
+  // ---------- main ----------
+  try {
+    const base = String(searchValue || "").trim();
+    if (!base) return { ok: false, type, videos: [], error: "Search value is empty." };
+
+    // shorts: several query variations to get more results, since one page holds few shorts
+    const queries = IS_SHORTS ? [base + " #shorts", base + " shorts", base] : [base];
+
+    const seen = new Set();
+    const videos = [];
+    let lastError = "";
+
+    for (const q of queries) {
+      if (videos.length >= COUNT) break;
+      try {
+        const items = await fetchPage(q);
+        for (const item of items) {
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          videos.push(item);
+          if (videos.length >= COUNT) break;
+        }
+      } catch (e) {
+        lastError = e?.message || String(e);
+      }
+    }
+
+    if (videos.length === 0) {
+      return {
+        ok: false, type, videos: [],
+        error: lastError || ("No " + (IS_SHORTS ? "shorts" : "videos") + " found.")
+      };
+    }
+    return { ok: true, type, videos };
+  } catch (err) {
+    return { ok: false, type, videos: [], error: err?.message || String(err) };
+  }
+}
+function setSearchStatusOfPhoneSearch(loading = false , noResult = false , defaultState = false , resultLoaded = false , isNotUrl = false) {
+  if (loading) {
+    let page = document.querySelector(".home-feed");
+    page.classList.remove("_yt-not-url")
+    let phonePage = document.querySelector(".phone-layout")
+    if (!phonePage.classList.contains("_phone-search--active"))
+      phonePage.classList.add("_phone-search--active")
+    
+    page.classList.remove("_yt-no-result")
+    page.classList.add("_yt-searching")
+    page.classList.remove("_yt-search-result--active")
+    internalTrace.activePage = "HOME_SEARCHING"
+    return;
+  }
+  if (noResult) {
+    let page = document.querySelector(".home-feed");
+    let phonePage = document.querySelector(".phone-layout")
+    if (!phonePage.classList.contains("_phone-search--active"))
+      phonePage.classList.add("_phone-search--active")
+    page.classList.remove("_yt-searching")
+    page.classList.remove("_yt-not-url")
+    page.classList.remove("_yt-search-result--active")
+    page.classList.add("_yt-no-result")
+    internalTrace.activePage = "HOME_NO_SEARCH_RESULT"
+    return;
+  }
+  if (defaultState) {
+    let page = document.querySelector(".home-feed");
+    let phonePage = document.querySelector(".phone-layout")
+    if (!phonePage.classList.contains("_phone-search--active"))
+      phonePage.classList.add("_phone-search--active")
+    page.classList.remove("_yt-searching")
+    page.classList.remove("_yt-search-result--active")
+    page.classList.remove("_yt-no-result")
+    page.classList.remove("_yt-not-url")
+    return;
+  }
+  
+  if (resultLoaded) {
+    let page = document.querySelector(".home-feed");
+
+    page.classList.remove("_yt-searching")
+    page.classList.remove("_yt-no-result")
+    page.classList.remove("_yt-not-url")
+ document.querySelector(".phone-layout")
+    .classList.remove("_phone-search--active")
+    page.classList.add("_yt-search-result--active")
+    internalTrace.activePage = "HOME_SEARCH_RESULT"
+    return;
+  }
+  else if (isNotUrl) {
+ let page = document.querySelector(".home-feed");
+    let phonePage = document.querySelector(".phone-layout")
+    if (!phonePage.classList.contains("_phone-search--active"))
+      phonePage.classList.add("_phone-search--active")
+    page.classList.remove("_yt-searching")
+    page.classList.remove("_yt-search-result--active")
+    page.classList.remove("_yt-no-result")
+    page.classList.add("_yt-not-url")
+    internalTrace.activePage = "HOME_INVALID_URL"   
+    return;
+  }
+  
+  
 }
